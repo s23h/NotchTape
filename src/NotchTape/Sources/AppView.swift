@@ -45,15 +45,6 @@ struct AppView: View {
 				}
 				.frame(maxWidth: .infinity, maxHeight: NSScreen.builtIn.notch?.height ?? 31.5)
 				.padding(.horizontal)
-				.background {
-					// Clear, so the desktop shows through. The one time it needs a backing is when the mouse
-					// overshoots and the menu bar comes up behind the tape.
-					Rectangle()
-						.fill(.black)
-						.opacity(systemState.isMenuBarBehind ? 1 : 0)
-						.allowsHitTesting(systemState.isMenuBarBehind)
-						.animation(.easeOut(duration: 0.12), value: systemState.isMenuBarBehind)
-				}
 				.environment(\.colorScheme, .dark)
 				.zIndex(1) // above window card
 				}

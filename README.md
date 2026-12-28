@@ -24,7 +24,7 @@ Hover for the whole headline and where it leads. Click to open it. It is for pas
 1. Download [`NotchTape.zip`](https://github.com/s23h/NotchTape/releases/latest) from Releases
 2. Unzip and drag `NotchTape.app` to your **Applications** folder
 3. Launch **NotchTape** from Applications or Spotlight
-4. Click ✦ in the menu bar and set **Hide menu bar** to *On Desktop Only*. The tape uses the same strip; rest the mouse on the top edge to get the menu bar back
+4. Click ✦ in the menu bar and set **Hide menu bar** to *On Desktop Only*. The tape uses the same strip; touch the top edge with the mouse to get the menu bar back
 
 ### Can't open the app?
 

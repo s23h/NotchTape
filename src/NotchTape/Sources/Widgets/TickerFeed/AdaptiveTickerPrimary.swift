@@ -92,6 +92,12 @@ private struct TapeLine: View {
 				if !Task.isCancelled, !isHeld { rotate() }
 			}
 		}
+		.onChange(of: SystemState.shared.isTapeCovered) { _, covered in
+			guard covered else { return }
+			pending?.cancel()
+			isOverTape = false
+			close()
+		}
 		.onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in isMenuOpen = true }
 		.onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in isMenuOpen = false }
 	}

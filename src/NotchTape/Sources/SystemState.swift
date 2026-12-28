@@ -15,8 +15,6 @@ final class SystemState {
 
 	/// Whether the tape has made way for the menu bar.
 	private(set) var isTapeCovered = SystemState.menuBarIsOnScreen()
-	/// Whether the menu bar is up but the tape is staying in front of it.
-	private(set) var isMenuBarBehind = false
 	private var menuBarWatch: Task<Void, Never>?
 
 	private static func menuBarIsOnScreen() -> Bool {
@@ -53,25 +51,23 @@ final class SystemState {
 
 		menuBarWatch = Task.detached(priority: .utility) { [weak self] in
 			var showing = Self.menuBarIsOnScreen()
-			var cover = MenuBarCover(isCovered: showing)
-			var sinceLook = 0
+			var covered = showing
+			var lastLook = ContinuousClock.now
 			while !Task.isCancelled {
-				try? await Task.sleep(for: .milliseconds(200))
-				sinceLook += 1
 				let mouse = CGEvent(source: nil)?.location ?? .zero // measured from the top of the main screen
-				if mouse.y < 40 || showing || sinceLook >= 5 {
-					sinceLook = 0
+				let isNear = mouse.y < 80
+				if isNear || showing || lastLook.duration(to: .now) > .seconds(1) {
+					lastLook = .now
 					showing = Self.menuBarIsOnScreen()
 				}
-				let autoHides = UserDefaults.standard.menuBarAutoHide.autohideOnDesktop
-				cover.update(showing: showing, autoHides: autoHides, mouseY: mouse.y, elapsed: 0.2)
-				let covered = cover.isCovered
-				let behind = showing && !covered
-				await MainActor.run { [weak self] in
-					guard let self else { return }
-					if self.isTapeCovered != covered { self.isTapeCovered = covered }
-					if self.isMenuBarBehind != behind { self.isMenuBarBehind = behind }
+				// The top edge is what calls the menu bar up, so leave then, not once it has already slid in
+				let isCalled = mouse.y <= 1 && UserDefaults.standard.menuBarAutoHide.autohideOnDesktop
+				if covered != (showing || isCalled) {
+					covered.toggle()
+					let now = covered
+					await MainActor.run { [weak self] in self?.isTapeCovered = now }
 				}
+				try? await Task.sleep(for: .milliseconds(isNear ? 40 : 200))
 			}
 		}
 
