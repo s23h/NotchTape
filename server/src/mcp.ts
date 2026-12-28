@@ -6,6 +6,8 @@ export type Api = {
   post(body: Record<string, unknown>): Promise<object>;
   curate(body: Record<string, unknown>): Promise<object>;
   feedback(days: number): Promise<object>;
+  settings(): Promise<object>;
+  change(body: Record<string, unknown>): Promise<object>;
 };
 
 const item = z.object({
@@ -57,6 +59,24 @@ export function mcp(req: Request, api: Api, explain: (e: unknown) => string, ins
       inputSchema: z.object({ days: z.number().int().min(1).max(14).default(7) }),
       annotations: { readOnlyHint: true },
     }, ({ days }) => run(api.feedback(days)));
+    server.registerTool('get_settings', {
+      description: 'What the tape shows and how: stocks, thresholds, speed, Hacker News, quiet hours, and whether agents may change them.',
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true },
+    }, () => run(api.settings()));
+    server.registerTool('change_settings', {
+      description: 'Change only the settings you send. Do this when the reader asks, or say what you changed and why. Editor only.',
+      inputSchema: z.object({
+        stocks: z.array(z.string()).optional().describe('The whole list, as Yahoo Finance symbols. Replaces the old one.'),
+        indices: z.array(z.string()).optional().describe('The whole list, like ^GSPC. Replaces the old one.'),
+        stockMove: z.number().optional().describe('A stock appears only after moving this many percent in a day.'),
+        indexMove: z.number().optional().describe('The same, for an index.'),
+        headlineSeconds: z.number().int().optional().describe('4 to 120.'),
+        longSeconds: z.number().int().optional().describe('15 to 3600.'),
+        hackerNews: z.boolean().optional(),
+        quiet: z.object({ from: z.string(), to: z.string() }).nullable().optional().describe('Hours with an empty tape, in the reader\'s time, like {"from":"20:30","to":"08:00"}. Null for none.'),
+      }),
+    }, (body) => run(api.change(body)));
     return server;
   }, { maxRequestBodySize }).fetch(req);
 }

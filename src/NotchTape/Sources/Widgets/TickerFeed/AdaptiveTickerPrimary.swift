@@ -1,22 +1,25 @@
 import SwiftUI
 import AppKit
 import Combine
+import Defaults
 
 /// Left of the notch: quick headlines.
 struct AdaptiveTickerPrimary: View {
 	@Binding var expand: Bool
-	var body: some View { TapeLine(slot: .headline, seconds: 6) }
+	@Default(.headlineSeconds) private var seconds
+	var body: some View { TapeLine(slot: .headline, seconds: seconds) }
 }
 
 /// Right of the notch: one longer read at a time.
 struct ReadsPrimary: View {
 	@Binding var expand: Bool
-	var body: some View { TapeLine(slot: .long, seconds: 60) }
+	@Default(.longSeconds) private var seconds
+	var body: some View { TapeLine(slot: .long, seconds: seconds) }
 }
 
 private struct TapeLine: View {
 	let slot: TapeItem.Slot
-	private let timer: Publishers.Autoconnect<Timer.TimerPublisher>
+	let seconds: Int
 
 	@State private var store = TapeStore.shared
 	@State private var isAnimating = false
@@ -27,11 +30,6 @@ private struct TapeLine: View {
 	@State private var pending: Task<Void, Never>?
 	@State private var hoverReport: Task<Void, Never>?
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-	init(slot: TapeItem.Slot, seconds: Double) {
-		self.slot = slot
-		timer = Timer.publish(every: seconds, on: .main, in: .common).autoconnect()
-	}
 
 	private var item: TapeItem? { store.current[slot] }
 	private var anchor: UnitPoint { slot == .long ? .topTrailing : .topLeading }
@@ -53,7 +51,7 @@ private struct TapeLine: View {
 		.padding(.horizontal, 12)
 		.padding(.vertical, 6)
 		.modifier(Glass(shape: Capsule(), isLit: isOpen))
-		.opacity(item == nil && slot == .long ? 0 : 1)
+		.opacity(item == nil && (slot == .long || store.isQuiet) ? 0 : 1)
 		.animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1), value: item?.id) // the capsule fits its headline
 		.contentShape(Capsule())
 		.onHover { inside in
@@ -88,8 +86,11 @@ private struct TapeLine: View {
 			if opensItself { open() }
 		}
 #endif
-		.onReceive(timer) { _ in
-			if !isHeld { rotate() }
+		.task(id: seconds) {
+			while !Task.isCancelled {
+				try? await Task.sleep(for: .seconds(max(4, seconds)))
+				if !Task.isCancelled, !isHeld { rotate() }
+			}
 		}
 		.onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in isMenuOpen = true }
 		.onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in isMenuOpen = false }

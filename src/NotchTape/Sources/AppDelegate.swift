@@ -144,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	@MainActor @objc private func toggleAgentItems() {
 		Defaults[.hideAgentItems].toggle()
 		hideAgentItem.state = Defaults[.hideAgentItems] ? .on : .off
-		TapeStore.shared.hideAgentItemsChanged()
+		TapeStore.shared.choicesChanged()
 	}
 
 	@objc private func openReleasesPage() {

@@ -5,6 +5,13 @@ import Defaults
 struct Settings: View {
 	@Default(.stockSymbols) var stockSymbols
 	@Default(.indexSymbols) var indexSymbols
+	@Default(.stockMove) var stockMove
+	@Default(.indexMove) var indexMove
+	@Default(.headlineSeconds) var headlineSeconds
+	@Default(.longSeconds) var longSeconds
+	@Default(.hackerNews) var hackerNews
+	@Default(.quietHours) var quietHours
+	@Default(.agentsLocked) var agentsLocked
 	@State private var newSymbol = ""
 	@State private var newIndex = ""
 	@FocusState private var isTextFieldFocused: Bool
@@ -45,8 +52,33 @@ struct Settings: View {
 					}
 				}
 
+				Section("What it shows") {
+					Toggle("Hacker News", isOn: $hackerNews)
+					Stepper("Headlines change every \(headlineSeconds)s", value: $headlineSeconds, in: 4...120, step: 2)
+					Stepper("Long reads change every \(longSeconds)s", value: $longSeconds, in: 15...3600, step: 15)
+					Toggle("Quiet hours", isOn: Binding(
+						get: { quietHours != nil },
+						set: { quietHours = $0 ? QuietHours(from: "20:00", to: "08:00") : nil }
+					))
+					if let quiet = quietHours {
+						timePicker("From", quiet.from) { quietHours?.from = $0 }
+						timePicker("To", quiet.to) { quietHours?.to = $0 }
+					}
+				}
+
+				if TapeStore.shared.canRate {
+					Section {
+						Toggle("Let your agent change these settings", isOn: Binding(get: { !agentsLocked }, set: { agentsLocked = !$0 }))
+						if let who = TapeStore.shared.settingsChangedBy {
+							LabeledContent("Last changed by", value: who)
+						}
+					}
+				}
+
 				Section {
-					Text("Stocks appear beside the clock only after a big move: 4% for a stock, 2% for an index, 15% for the VIX.")
+					Stepper("Stocks after a \(stockMove.formatted())% move", value: $stockMove, in: 0...100, step: 0.5)
+					Stepper("Indices after a \(indexMove.formatted())% move", value: $indexMove, in: 0...100, step: 0.5)
+					Text("They appear beside the clock only after a move this big in a day. The VIX needs 15%.")
 						.font(.caption)
 						.foregroundStyle(.secondary)
 				}
@@ -131,6 +163,14 @@ struct Settings: View {
 			// Activate app and make window key to allow text field focus
 			NSApp.activate(ignoringOtherApps: true)
 			AppWindow.shared.makeKeyAndOrderFront(nil)
+		}
+	}
+
+	private func timePicker(_ label: String, _ value: String, set: @escaping (String) -> Void) -> some View {
+		let half = (0..<48).map { String(format: "%02d:%02d", $0 / 2, $0 % 2 * 30) }
+		let other = label == "From" ? quietHours?.to : quietHours?.from
+		return Picker(label, selection: Binding(get: { value }, set: set)) {
+			ForEach(Set(half + [value]).filter { $0 != other }.sorted(), id: \.self) { Text($0) } // an agent may have set 20:15
 		}
 	}
 

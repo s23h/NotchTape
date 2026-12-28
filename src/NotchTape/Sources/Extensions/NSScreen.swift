@@ -35,18 +35,10 @@ extension NSScreen {
 			return false
 		}
 
-		// make sure built-in screen is available
+		// With the lid closed, or on a Mac without a screen of its own, there is no notch and so no tape.
+		// Fall back to another screen rather than quit.
 
-		guard let screen = found else {
-
-			// quit application
-
-			fatalError("Built-in screen not found.")
-		}
-
-		// return built-in screen
-
-		return screen
+		return found ?? NSScreen.main ?? NSScreen()
 	}
 
 	/// Returns the frame of the notch area.

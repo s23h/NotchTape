@@ -146,9 +146,86 @@ const stats = (s: Stats) => ({
   secondsToClick: s.click_ms === null ? null : Math.round(s.click_ms / 100) / 10, more: s.more, less: s.less,
 });
 
+/* ---- settings: what the app shows and how. The app and the editor can both change them; the reader can lock agents out. */
+
+type Settings = {
+  stocks: string[]; indices: string[]; stockMove: number; indexMove: number;
+  headlineSeconds: number; longSeconds: number; hackerNews: boolean; quiet: { from: string; to: string } | null;
+};
+const DEFAULTS: Settings = {
+  stocks: ['AAPL', 'GOOGL', 'MSFT', 'AMZN', 'TSLA', 'META', 'NVDA', 'SPY'], indices: ['^GSPC', '^DJI', '^IXIC', '^VIX'],
+  stockMove: 4, indexMove: 2, headlineSeconds: 6, longSeconds: 60, hackerNews: true, quiet: null,
+};
+
+const symbols = (v: unknown, what: string) => {
+  if (!Array.isArray(v) || v.length > 30) throw new Bad(400, `${what} must be a list of up to 30.`);
+  return [...new Set(v.map((s) => {
+    const symbol = typeof s === 'string' ? s.trim().toUpperCase() : '';
+    if (!/^\^?[A-Z0-9][A-Z0-9.=-]{0,14}$/.test(symbol)) throw new Bad(400, `${what} must be Yahoo Finance symbols, like AAPL, BP.L or ^GSPC.`);
+    return symbol;
+  }))];
+};
+const percent = (v: unknown, what: string) => {
+  if (typeof v !== 'number' || !(v >= 0 && v <= 100)) throw new Bad(400, `${what} must be a percentage from 0 to 100.`);
+  return Math.round(v * 10) / 10;
+};
+const clock = (v: unknown, what: string) => {
+  if (typeof v !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new Bad(400, `${what} must be a time like 20:30.`);
+  return v;
+};
+const READ: { [K in keyof Settings]: (v: unknown) => Settings[K] } = {
+  stocks: (v) => symbols(v, 'stocks'),
+  indices: (v) => symbols(v, 'indices'),
+  stockMove: (v) => percent(v, 'stockMove'),
+  indexMove: (v) => percent(v, 'indexMove'),
+  headlineSeconds: (v) => whole(v, 'headlineSeconds', 4, 120),
+  longSeconds: (v) => whole(v, 'longSeconds', 15, 3600),
+  hackerNews: (v) => {
+    if (typeof v !== 'boolean') throw new Bad(400, 'hackerNews must be true or false.');
+    return v;
+  },
+  quiet: (v) => {
+    if (v === null) return null;
+    const q = obj(v, 'quiet'), out = { from: clock(q.from, 'quiet.from'), to: clock(q.to, 'quiet.to') };
+    if (out.from === out.to) throw new Bad(400, 'quiet.from and quiet.to must differ. Use null for no quiet hours.');
+    return out;
+  },
+};
+
+async function getSettings(env: Env) {
+  const row = await env.DB.prepare('SELECT value, locked, updated_at, updated_by FROM settings WHERE id = 1')
+    .first<{ value: string; locked: number; updated_at: number; updated_by: string }>();
+  return {
+    ...DEFAULTS, ...(row ? JSON.parse(row.value) as Partial<Settings> : {}),
+    locked: !!row?.locked, changedBy: row?.updated_by ?? null, changed: iso(row?.updated_at ?? null),
+  };
+}
+
+async function changeSettings(env: Env, now: number, agent: Agent, b: Obj) {
+  const { locked, ...rest } = b, names = Object.keys(rest);
+  if (!names.length && locked === undefined) throw new Bad(400, 'Nothing to change.');
+  if (locked !== undefined && agent.role !== 'device') throw new Bad(403, 'Only the reader can lock or unlock settings, in the app.');
+  const patch: Obj = {};
+  for (const name of names) {
+    if (!Object.hasOwn(READ, name)) throw new Bad(400, `There is no setting "${name.slice(0, 40)}". There are: ${Object.keys(READ).join(', ')}.`);
+    patch[name] = READ[name as keyof Settings](rest[name]);
+  }
+  // json_patch would drop nulls, so quiet hours are set by name. The lock is checked in the same statement that writes.
+  const pairs = Object.entries(patch).map(([k, v]) => [k, JSON.stringify(v)]);
+  const set = pairs.reduce((sql, _, i) => `json_set(${sql}, '$.' || ?${5 + i * 2}, json(?${6 + i * 2}))`, 'value');
+  const done = await env.DB.batch([
+    env.DB.prepare(`INSERT OR IGNORE INTO settings (id, value, updated_at, updated_by) VALUES (1, '{}', ?1, ?2)`).bind(now, agent.name),
+    env.DB.prepare(`UPDATE settings SET value = ${set}, locked = COALESCE(?1, locked), updated_at = ?2, updated_by = ?3 WHERE id = 1 AND (locked = 0 OR ?4 = 'device')`)
+      .bind(locked === undefined ? null : flag(locked, 'locked'), now, agent.name, agent.role, ...pairs.flat()),
+  ]);
+  if (!done[1].meta.changes) throw new Bad(403, 'The reader has stopped agents from changing settings. Suggest it to them instead.');
+  return getSettings(env);
+}
+
 async function tape(env: Env, now: number, agent: Agent) {
+  const settings = await getSettings(env);
   const { results } = await env.DB.prepare(`SELECT i.* FROM items i WHERE ${ON_AIR} AND ${seen(agent, '?2')} ${ORDER} LIMIT 100`).bind(now, agent.name).all<Item>();
-  return { items: results.map(view) };
+  return { items: results.filter((i) => settings.hackerNews || lane(i) === 'lead').map(view), settings };
 }
 
 async function listItems(env: Env, now: number, agent: Agent, state: string) {
@@ -343,6 +420,8 @@ export default {
           post: async (b) => { only(agent, 'poster', 'editor'); return post(env, now, agent, b); },
           curate: async (b) => { only(agent, 'poster', 'editor'); return curate(env, now, agent, b); },
           feedback: (days) => feedback(env, now, agent, days),
+          settings: () => getSettings(env),
+          change: async (b) => { only(agent, 'editor'); return changeSettings(env, now, agent, b); },
         }, (e) => {
           if (e instanceof Bad) return e.message;
           console.error(JSON.stringify({ at: 'mcp', error: String(e) }));
@@ -353,6 +432,8 @@ export default {
         case 'GET /v1/tape': return json(await tape(env, now, agent));
         case 'GET /v1/items': return json(await listItems(env, now, agent, url.searchParams.get('state') ?? 'live'));
         case 'GET /v1/feedback': return json(await feedback(env, now, agent, Number(url.searchParams.get('days') ?? 7)));
+        case 'GET /v1/settings': return json(await getSettings(env));
+        case 'PATCH /v1/settings': only(agent, 'editor', 'device'); return json(await changeSettings(env, now, agent, await body(req)));
         case 'POST /v1/items': only(agent, 'poster', 'editor'); return json(await post(env, now, agent, await body(req)));
         case 'POST /v1/curate': only(agent, 'poster', 'editor'); return json(await curate(env, now, agent, await body(req)));
         case 'POST /v1/events': only(agent, 'device'); return json(await record(env, now, await body(req)));

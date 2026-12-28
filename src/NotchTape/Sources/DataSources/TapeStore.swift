@@ -49,6 +49,9 @@ final class TapeStore {
 	}
 
 	private(set) var status: Status = .direct
+	private(set) var isQuiet = false
+	/// Who last changed the shared settings. Nil if nobody has.
+	private(set) var settingsChangedBy: String?
 	private(set) var liked: Set<String> = []
 	private(set) var current: [TapeItem.Slot: TapeItem] = [:]
 
@@ -57,7 +60,20 @@ final class TapeStore {
 		let key: String
 	}
 
-	private struct Tape: Decodable { let items: [TapeItem] }
+	private struct Tape: Decodable {
+		struct Changed: Decodable { let changedBy: String? }
+		let items: [TapeItem]
+		let settings: TapeSettings?
+		let changed: Changed?
+
+		private enum Keys: String, CodingKey { case items, settings }
+		init(from decoder: Decoder) throws {
+			let box = try decoder.container(keyedBy: Keys.self)
+			items = try box.decode([TapeItem].self, forKey: .items)
+			settings = try box.decodeIfPresent(TapeSettings.self, forKey: .settings)
+			changed = try box.decodeIfPresent(Changed.self, forKey: .settings)
+		}
+	}
 
 	private struct Event: Codable {
 		let id: String
@@ -81,6 +97,8 @@ final class TapeStore {
 	@ObservationIgnored private var showings: [String: Event] = [:]
 	@ObservationIgnored private var outbox: [Event] = []
 	@ObservationIgnored private var sending = false
+	@ObservationIgnored private var synced: TapeSettings? // what the server and this Mac last agreed on
+	@ObservationIgnored private var savingSettings = false
 	@ObservationIgnored private var news: NewsDataSource?
 	@ObservationIgnored private var subscriptions = Set<AnyCancellable>()
 
@@ -118,7 +136,7 @@ final class TapeStore {
 	// MARK: Choosing what to show
 
 	private var showable: [TapeItem] {
-		items.filter { !closed.contains($0.id) && !(Defaults[.hideAgentItems] && $0.source != "hn") }
+		isQuiet ? [] : items.filter { (Defaults[.hackerNews] || $0.lane == .lead) && !closed.contains($0.id) && !(Defaults[.hideAgentItems] && $0.source != "hn") }
 	}
 
 	/// Alternates agent picks with Hacker News, and within each takes what has been shown least.
@@ -149,6 +167,7 @@ final class TapeStore {
 
 	private func setItems(_ new: [TapeItem]) {
 		items = new
+		isQuiet = Defaults[.quietHours]?.contains(Date()) ?? false
 		let ids = Set(new.map(\.id))
 		timesShown = timesShown.filter { ids.contains($0.key) }
 		closed.formIntersection(ids)
@@ -162,7 +181,8 @@ final class TapeStore {
 		}
 	}
 
-	func hideAgentItemsChanged() {
+	func choicesChanged() {
+		isQuiet = Defaults[.quietHours]?.contains(Date()) ?? false
 		for (slot, shown) in current where !showable.contains(shown) { advance(slot) }
 		for slot in TapeItem.Slot.allCases where current[slot] == nil { advance(slot) }
 	}
@@ -219,6 +239,7 @@ final class TapeStore {
 	// MARK: Server
 
 	private func startPolling() {
+		watchSettings()
 		Task {
 			var round = 0
 			while true {
@@ -249,10 +270,67 @@ final class TapeStore {
 				status = .failed(code == 401 ? "The key was not accepted" : "Server answered \(code)")
 				return
 			}
-			setItems(try JSONDecoder().decode(Tape.self, from: data).items)
+			let tape = try JSONDecoder().decode(Tape.self, from: data)
+			if let settings = tape.settings { await receive(settings, changedBy: tape.changed?.changedBy) }
+			setItems(tape.items)
 			status = .connected(host: config.url.host() ?? "")
 		} catch {
 			status = .failed("Could not reach \(config.url.host() ?? "the server")") // keep showing what we have
+		}
+	}
+
+	// MARK: Settings, shared with the server
+
+	private func watchSettings() {
+		Defaults.publisher(
+			keys: .stockSymbols, .indexSymbols, .stockMove, .indexMove, .headlineSeconds, .longSeconds, .hackerNews, .quietHours, .agentsLocked,
+			options: []
+		)
+		.debounce(for: .seconds(1), scheduler: DispatchQueue.main) // a stepper held down is one change
+		.sink { [weak self] _ in
+			Task { @MainActor in
+				self?.choicesChanged()
+				await self?.sendSettings()
+			}
+		}
+		.store(in: &subscriptions)
+	}
+
+	private func receive(_ server: TapeSettings, changedBy: String?) async {
+		if savingSettings { return } // this answer is from before the change being saved
+		settingsChangedBy = changedBy
+		if changedBy == nil { // a new server: it starts from what this Mac has
+			synced = server
+			await sendSettings()
+		} else if let synced, TapeSettings.local != synced {
+			await sendSettings() // changed here and not saved yet, for instance while offline
+		} else {
+			synced = server
+			server.save()
+		}
+	}
+
+	private func sendSettings() async {
+		guard let config, let synced, !savingSettings else { return }
+		let local = TapeSettings.local
+		let changes = local.changes(since: synced)
+		guard !changes.isEmpty else { return }
+		savingSettings = true
+		defer { savingSettings = false }
+		var request = request("v1/settings", config)
+		request.httpMethod = "PATCH"
+		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		request.httpBody = try? JSONSerialization.data(withJSONObject: changes)
+		guard let (data, response) = try? await session.data(for: request) else { return } // the next refresh tries again
+		switch (response as? HTTPURLResponse)?.statusCode {
+			case 200:
+				guard let saved = try? JSONDecoder().decode(TapeSettings.self, from: data) else { return }
+				self.synced = saved
+				if TapeSettings.local == local { saved.save() } // unless it was changed again meanwhile
+				settingsChangedBy = (try? JSONDecoder().decode(Tape.Changed.self, from: data))?.changedBy
+			case 400: // the server will never take it, so go back to what it has
+				synced.save()
+			default: break
 		}
 	}
 

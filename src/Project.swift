@@ -16,7 +16,7 @@ let project = Project(
 			infoPlist: .extendingDefault(with: [
 				"LSUIElement": true,
 				"LSApplicationCategoryType": "public.app-category.productivity",
-				"CFBundleShortVersionString": "0.0.1", // Public
+				"CFBundleShortVersionString": "0.1.0", // Public
 				"CFBundleVersion": "1", // Internal
 				"CFBundleURLTypes": .array([
 					.dictionary([

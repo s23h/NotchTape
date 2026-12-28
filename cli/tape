@@ -13,6 +13,7 @@ tape snooze <id> <45m|3h|1d>
 tape rank <id>...            first id comes first
 tape edit <id> [--text ..] [--why ..] [--topic ..]
 tape feedback [days]
+tape settings [name=value]...   like stockMove=5 or stocks=NVDA,BP.L (editor only)
 
 Prints JSON. Reads the key from ~/.config/notchtape/agent.json, or TAPE_URL and TAPE_KEY.
 Set TAPE_CONFIG to use another file.`;
@@ -50,6 +51,12 @@ if (help || !cmd) console.log(HELP);
 else if (cmd === 'post') { need(rest.length === 1); await call('POST', '/v1/items', { ...opts, showAfter, text: rest[0], slot: long ? 'long' : undefined, minutes: minutes && Number(minutes) }); }
 else if (cmd === 'list') await call('GET', `/v1/items?state=${encodeURIComponent(rest[0] ?? 'live')}`);
 else if (cmd === 'feedback') await call('GET', `/v1/feedback?days=${encodeURIComponent(rest[0] ?? 7)}`);
+else if (cmd === 'settings' && !rest.length) await call('GET', '/v1/settings');
+else if (cmd === 'settings') await call('PATCH', '/v1/settings', Object.fromEntries(rest.map((pair) => {
+  const [, name, value] = /^(\w+)=(.*)$/s.exec(pair) ?? need(false);
+  if (name === 'stocks' || name === 'indices') return [name, value.split(',').filter(Boolean)];
+  try { return [name, JSON.parse(value)]; } catch { return [name, value]; }
+})));
 else if (cmd === 'rm') await each('remove');
 else if (['pin', 'unpin', 'restore'].includes(cmd)) await each(cmd);
 else if (cmd === 'snooze') { need(rest.length === 2); await call('POST', '/v1/curate', { ops: [{ op: 'snooze', id: rest[0], until: rest[1] }] }); }

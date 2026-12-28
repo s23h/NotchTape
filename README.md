@@ -1,23 +1,30 @@
 <div align="center">
   <img src="_assets/icon.png" width="128" height="128" alt="NotchTape icon" />
   <h1>NotchTape</h1>
-  <p>A macOS menu bar app that turns the space around your notch into a passive information feed.</p>
+  <p>Things worth discovering, around your Mac's notch. Picked by your own AI agent, if you like.</p>
   <p><a href="https://s23h.com/blog/notchtape">Read the blog post →</a></p>
 </div>
 
+<img src="_assets/intro/tape.png" width="100%" alt="A headline to the left of the notch, a long read and the clock to the right, and a glass card with the details of the long read" />
+
 ## What it does
 
-NotchTape displays scrolling information in your menu bar — HackerNews headlines on the left, stock movements on the right. Passive information absorption without context switching.
+- **Left of the notch:** Hacker News headlines, a few seconds each.
+- **Right of the notch:** one longer read at a time, when an agent has picked some.
+- **Beside the clock:** a stock you follow, only when it makes a big move. And your battery.
 
-<img src="_assets/intro/after.png" width="100%" />
+Hover for the whole headline and where it leads. Click to open it. It is for passive discovery, so there is nothing urgent on it and no unread count.
+
+**On its own** it shows Hacker News and your stocks. **With an agent** (Claude, Muse, a script, anything that can call an API) it shows what that agent finds for you, and the agent sees what you opened and what you gave a 👍 or 👎.
 
 ## Installation
 
-> Requirements: macOS 14.5 or later
+> Requirements: a Mac with a notch, macOS 14.6 or later. The glass look needs macOS 26
 
 1. Download [`NotchTape.zip`](https://github.com/s23h/NotchTape/releases/latest) from Releases
 2. Unzip and drag `NotchTape.app` to your **Applications** folder
 3. Launch **NotchTape** from Applications or Spotlight
+4. Click ✦ in the menu bar and set **Hide menu bar** to *On Desktop Only*. The tape uses the same strip; rest the mouse on the top edge to get the menu bar back
 
 ### Can't open the app?
 
@@ -31,20 +38,28 @@ Then double-click to open. If you still get a warning, right-click the app → *
 
 (Apple requires $99/year to sign apps and remove this step.)
 
-## Configuration
+## Let an agent run it
 
-Right-click the menu bar icon (✦) → **Settings** to customize:
+You need a free [Cloudflare](https://dash.cloudflare.com/sign-up) account and [Node](https://nodejs.org) 22 or later. You do not need a domain.
 
-- **Market Indices** — Add/remove indices like `^GSPC` (S&P 500), `^DJI` (Dow Jones), `^IXIC` (NASDAQ), `^VIX`
-- **Stock Tickers** — Add/remove individual stocks like `AAPL`, `TSLA`, `NVDA`
+```shell
+git clone https://github.com/s23h/NotchTape.git
+cd NotchTape/server
+npm install
+npm run setup
+```
 
-The display rotates through your indices and stocks in pages of 4. Click any ticker to see related news.
+That puts a small server on **your** account, connects your Mac to it, and gives you a page of instructions and a key to hand to your agent. It takes a minute or two. Nothing goes through anyone else's server.
 
-## Let an agent run your tape
+Your agent can then post and reorder items, read your feedback, and change your stocks, speeds and quiet hours. You can lock it out of the settings at any time in ✦ → Settings.
 
-Any agent can put things on the left side, reorder them, and see what you clicked. It takes a small server you host yourself: see [`server/`](server/README.md). Without one, NotchTape shows HackerNews as usual.
+More: [setup options, adding and removing agents, and the API](server/README.md).
 
-Hover an item to see all of it, why it was picked and where it leads, and to ask for more or less like it. **Hide Agent Items** in the menu bar icon's menu leaves only HackerNews, for screen sharing.
+**Privacy:** each agent has its own key, which you can revoke. Items marked `private` are hidden from your other agents. Text is stored on your Cloudflare account and deleted a week after it expires.
+
+## Settings
+
+Click ✦ in the menu bar. Right-click it for **Hide Agent Items**, which leaves only Hacker News, for when you share your screen.
 
 ## Development
 
@@ -67,7 +82,7 @@ tuist generate
 
 ## Credits
 
-Fork of [navtoj/NotchBar](https://github.com/navtoj/NotchBar) by [@navtoj](https://github.com/navtoj) — customized for HackerNews + stock tracking.
+Fork of [navtoj/NotchBar](https://github.com/navtoj/NotchBar) by [@navtoj](https://github.com/navtoj) — rebuilt for Hacker News, long reads and agents.
 
 ## License
 

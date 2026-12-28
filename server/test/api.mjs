@@ -148,12 +148,13 @@ test('an oversized MCP request is refused, with or without a declared length', a
 test('MCP, current and older clients', async () => {
   const connect = async (who) => { const c = new Client({ name: 't', version: '1' }); await c.connect(new StreamableHTTPClientTransport(new URL(base + '/mcp'), { requestInit: { headers: { Authorization: `Bearer ${keys[who]}` } } })); return c; };
   const c = await connect('boss'), data = (r) => JSON.parse(r.content[0].text);
-  assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), ['curate_items', 'get_feedback', 'list_items', 'post_items']);
+  assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), ['change_settings', 'curate_items', 'get_feedback', 'get_settings', 'list_items', 'post_items']);
   const made = data(await c.callTool({ name: 'post_items', arguments: { items: [{ text: 'Via MCP', slot: 'long', url: 'https://example.com/m' }] } })).items[0];
   assert.equal(made.source, 'boss');
   assert.equal(data(await c.callTool({ name: 'curate_items', arguments: { ops: [{ op: 'remove', id: made.id }] } })).applied, 1);
   assert.ok(data(await c.callTool({ name: 'list_items', arguments: { state: 'past' } })).items.some((i) => i.id === made.id));
   assert.equal(data(await c.callTool({ name: 'get_feedback', arguments: {} })).days, 7);
+  assert.equal(data(await c.callTool({ name: 'change_settings', arguments: { longSeconds: 90 } })).longSeconds, 90);
   const bad = await c.callTool({ name: 'post_items', arguments: { items: [{ text: 'x', slot: 'long' }] } });
   assert.ok(bad.isError); assert.match(bad.content[0].text, /needs a url/);
   await c.close();
@@ -164,6 +165,23 @@ test('MCP, current and older clients', async () => {
   const r = await fetch(base + '/mcp', { method: 'POST', headers: { Authorization: `Bearer ${keys.boss}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'old', version: '1' } } }) });
   assert.equal(r.status, 200); assert.match(await r.text(), /"protocolVersion":"2025-06-18"/);
+});
+
+test('settings: the editor and the app can change them, until the reader locks them', async () => {
+  const patch = (who, b) => call(who, 'PATCH', '/v1/settings', b);
+  assert.equal((await patch('claude', { stockMove: 5 })).status, 403);
+  let r = await patch('boss', { stocks: ['nvda', 'BP.L', 'NVDA'], stockMove: 5.04, quiet: { from: '20:30', to: '08:00' } });
+  assert.deepEqual([r.stocks, r.stockMove, r.quiet, r.indexMove, r.changedBy], [['NVDA', 'BP.L'], 5, { from: '20:30', to: '08:00' }, 2, 'boss']);
+  r = await patch('mac', { quiet: null });
+  assert.deepEqual([r.quiet, r.stocks, r.changedBy], [null, ['NVDA', 'BP.L'], 'mac']);
+  for (const bad of [{}, { nope: 1 }, { __proto__x: 1 }, { stocks: ['../x'] }, { stocks: ['A/B'] }, { stocks: 'NVDA' }, { stockMove: -1 }, { stockMove: '5' }, { headlineSeconds: 1 }, { hackerNews: 'no' }, { quiet: { from: '25:00', to: '08:00' } }, { quiet: { from: '08:00', to: '08:00' } }])
+    assert.equal((await patch('boss', bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await patch('boss', { locked: false })).status, 403);
+  assert.equal((await patch('mac', { locked: true })).locked, true);
+  assert.equal((await patch('boss', { stockMove: 9 })).status, 403);
+  assert.equal((await patch('mac', { stockMove: 6 })).stockMove, 6);
+  await patch('mac', { locked: false });
+  assert.equal((await call('mac', 'GET', '/v1/tape')).settings.stockMove, 6);
 });
 
 test('one agent cannot fill the tape', async () => {
@@ -177,6 +195,9 @@ test('HN arrives as filler, removals survive the next fetch, and old rows are de
   const hn = (await tape()).filter((i) => i.source === 'hn');
   assert.ok(hn.length > 10, `${hn.length} stories`);
   assert.ok(hn.every((i) => i.lane === 'filler' && i.url));
+  await call('boss', 'PATCH', '/v1/settings', { hackerNews: false });
+  assert.ok(!(await tape()).some((i) => i.source === 'hn'));
+  await call('boss', 'PATCH', '/v1/settings', { hackerNews: true });
   await curate('boss', { op: 'remove', id: hn[0].id }, { op: 'rank', id: hn[1].id, rank: 1 });
   await run();
   const next = (await tape()).filter((i) => i.source === 'hn');

@@ -55,7 +55,7 @@ class StockDataSource: ObservableObject {
         (indices + quotes)
             .filter { quote in
                 guard let asOf = quote.asOf, Date().timeIntervalSince(asOf) < 12 * 3600 else { return false }
-                let big = quote.symbol == "^VIX" ? 15.0 : quote.symbol.hasPrefix("^") ? 2.0 : 4.0
+                let big = quote.symbol == "^VIX" ? 15.0 : quote.symbol.hasPrefix("^") ? Defaults[.indexMove] : Defaults[.stockMove]
                 return abs(quote.changePercent) >= big
             }
             .sorted { abs($0.changePercent) > abs($1.changePercent) }

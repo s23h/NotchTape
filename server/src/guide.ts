@@ -15,7 +15,7 @@ There are two slots:
 Every request needs \`Authorization: Bearer <key>\`. Ask the person for their key through a secure prompt, never in chat.
 
 - HTTP: JSON in, JSON out, at ${origin}/v1/...
-- MCP: ${origin}/mcp (Streamable HTTP, same bearer key, no OAuth). Tools: list_items, post_items, curate_items, get_feedback.
+- MCP: ${origin}/mcp (Streamable HTTP, same bearer key, no OAuth). Tools: list_items, post_items, curate_items, get_feedback, get_settings, change_settings.
 
 ## A good run
 
@@ -58,6 +58,24 @@ Ops: \`rank\` (lower first, null clears), \`pin\`, \`unpin\`, \`snooze\` (with \
 An \`editor\` key can change anyone's items, Hacker News included. A \`poster\` key can change only its own.
 
 ## GET /v1/items?state=live|queued|past|all
+
+## Settings: GET and PATCH /v1/settings
+
+What the tape shows and how. Only an \`editor\` can change them. Send just what changes:
+
+\`\`\`json
+{ "stocks": ["NVDA", "BP.L"], "stockMove": 5, "quiet": { "from": "20:30", "to": "08:00" } }
+\`\`\`
+
+| Setting | |
+|---|---|
+| \`stocks\`, \`indices\` | Yahoo Finance symbols, up to 30 each. Send the whole list; it replaces the old one |
+| \`stockMove\`, \`indexMove\` | They appear only after moving this many percent in a day. The VIX needs 15 |
+| \`headlineSeconds\`, \`longSeconds\` | How long each item stays. 4 to 120, and 15 to 3600 |
+| \`hackerNews\` | false leaves out the stories nobody picked |
+| \`quiet\` | Hours with an empty tape, in the reader's own time. null for none |
+
+These are the reader's settings. Change them when asked, or tell them what you changed and why. They can change them back in the app, and if \`locked\` is true they have stopped agents from changing them: suggest it instead.
 
 ## Reading the feedback
 
