@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	// create status menu
 
 	private lazy var statusItemMenu = NSMenu()
+	private lazy var hideAgentItem = NSMenuItem(title: "Hide Agent Items", action: #selector(toggleAgentItems), keyEquivalent: "")
 
 	// app functions
 
@@ -61,6 +62,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 			action: #selector(openSettings),
 			keyEquivalent: ","
 		)
+
+		hideAgentItem.state = Defaults[.hideAgentItems] ? .on : .off
+		statusItemMenu.addItem(hideAgentItem)
 
 		statusItemMenu.addItem(.separator())
 
@@ -135,6 +139,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 	@objc private func openSettings() {
 		AppState.shared.toggleCard(.settings)
+	}
+
+	@MainActor @objc private func toggleAgentItems() {
+		Defaults[.hideAgentItems].toggle()
+		hideAgentItem.state = Defaults[.hideAgentItems] ? .on : .off
+		TapeStore.shared.hideAgentItemsChanged()
 	}
 
 	@objc private func openReleasesPage() {

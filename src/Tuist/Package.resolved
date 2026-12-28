@@ -1,4 +1,5 @@
 {
+  "originHash" : "6be7a34b11a537fa989fb7d006512f4c198ef89ddb454a96b516355295abb4e1",
   "pins" : [
     {
       "identity" : "defaults",
@@ -23,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/EmergeTools/Pow",
       "state" : {
-        "revision" : "f0d0f3e72d42beaf2b01f1cb798e1b55902814eb",
-        "version" : "1.0.4"
+        "revision" : "1b4b1dda28c50b95f0872927ee2226fe8b58950e",
+        "version" : "1.0.6"
       }
     },
     {

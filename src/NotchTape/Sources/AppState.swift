@@ -1,6 +1,6 @@
 import AppKit
 import Defaults
-import SwiftUICore
+import SwiftUI
 
 @Observable
 final class AppState {

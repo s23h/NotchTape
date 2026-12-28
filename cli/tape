@@ -1,0 +1,58 @@
+#!/usr/bin/env node
+// tape: put things on your NotchTape, and see what is there. No dependencies.
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { parseArgs } from 'node:util';
+
+const HELP = `tape post "Text" [--why ..] [--url ..] [--key ..] [--kind read|glance]
+          [--topic ..] [--explore] [--expires 3h] [--show-after 45m]
+          [--long --site .. --minutes 18] [--private]
+tape list [live|queued|past|all]
+tape rm|pin|unpin|restore <id>...
+tape snooze <id> <45m|3h|1d>
+tape rank <id>...            first id comes first
+tape edit <id> [--text ..] [--why ..] [--topic ..]
+tape feedback [days]
+
+Prints JSON. Reads the key from ~/.config/notchtape/agent.json, or TAPE_URL and TAPE_KEY.
+Set TAPE_CONFIG to use another file.`;
+
+const fail = (m, code = 1) => { console.error(m); process.exit(code); };
+
+function config() {
+  if (process.env.TAPE_URL && process.env.TAPE_KEY) return { url: process.env.TAPE_URL, key: process.env.TAPE_KEY };
+  const file = process.env.TAPE_CONFIG || `${homedir()}/.config/notchtape/agent.json`;
+  try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fail(`No key found in ${file}.`, 3); }
+}
+
+async function call(method, path, body) {
+  const { url, key } = config();
+  if (!/^https:\/\//.test(url)) fail('The server address must start with https://.', 2);
+  const r = await fetch(new URL(path, url), {
+    method, headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(15_000),
+  }).catch((e) => fail(`Could not reach ${url}: ${e.cause?.code ?? e.message}`));
+  const out = await r.json().catch(() => ({ error: `Server answered ${r.status}.` }));
+  if (!r.ok) fail(out.error, r.status === 401 ? 3 : 1);
+  console.log(JSON.stringify(out, null, 2));
+}
+
+let args;
+try {
+  const s = { type: 'string' };
+  args = parseArgs({ allowPositionals: true, options: { text: s, why: s, url: s, key: s, kind: s, topic: s, explore: { type: 'boolean' }, long: { type: 'boolean' }, private: { type: 'boolean' }, site: s, minutes: s, expires: s, 'show-after': s, help: { type: 'boolean', short: 'h' } } });
+} catch (e) { fail(e.message, 2); }
+const { values: { 'show-after': showAfter, help, long, minutes, ...opts }, positionals: [cmd, ...rest] } = args;
+const need = (ok) => ok || fail(HELP, 2);
+const each = (op) => { need(rest.length); return call('POST', '/v1/curate', { ops: rest.map((id) => ({ op, id })) }); };
+
+if (help || !cmd) console.log(HELP);
+else if (cmd === 'post') { need(rest.length === 1); await call('POST', '/v1/items', { ...opts, showAfter, text: rest[0], slot: long ? 'long' : undefined, minutes: minutes && Number(minutes) }); }
+else if (cmd === 'list') await call('GET', `/v1/items?state=${encodeURIComponent(rest[0] ?? 'live')}`);
+else if (cmd === 'feedback') await call('GET', `/v1/feedback?days=${encodeURIComponent(rest[0] ?? 7)}`);
+else if (cmd === 'rm') await each('remove');
+else if (['pin', 'unpin', 'restore'].includes(cmd)) await each(cmd);
+else if (cmd === 'snooze') { need(rest.length === 2); await call('POST', '/v1/curate', { ops: [{ op: 'snooze', id: rest[0], until: rest[1] }] }); }
+else if (cmd === 'rank') { need(rest.length); await call('POST', '/v1/curate', { ops: rest.map((id, i) => ({ op: 'rank', id, rank: i + 1 })) }); }
+else if (cmd === 'edit') { need(rest.length === 1); await call('POST', '/v1/curate', { ops: [{ op: 'edit', id: rest[0], text: opts.text, why: opts.why, topic: opts.topic, explore: opts.explore }] }); }
+else need(false);

@@ -1,5 +1,5 @@
 import AppKit
-import SwiftUICore
+import SwiftUI
 
 // Observer Helpers
 

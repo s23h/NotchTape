@@ -1,4 +1,4 @@
-import SwiftUICore
+import SwiftUI
 import AppKit
 
 private struct FramePreferenceKey: PreferenceKey {

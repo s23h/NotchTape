@@ -40,6 +40,12 @@ Right-click the menu bar icon (✦) → **Settings** to customize:
 
 The display rotates through your indices and stocks in pages of 4. Click any ticker to see related news.
 
+## Let an agent run your tape
+
+Any agent can put things on the left side, reorder them, and see what you clicked. It takes a small server you host yourself: see [`server/`](server/README.md). Without one, NotchTape shows HackerNews as usual.
+
+Hover an item to see all of it, why it was picked and where it leads, and to ask for more or less like it. **Hide Agent Items** in the menu bar icon's menu leaves only HackerNews, for screen sharing.
+
 ## Development
 
 Built with Swift and [Tuist](https://tuist.io/).

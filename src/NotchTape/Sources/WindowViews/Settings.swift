@@ -35,6 +35,22 @@ struct Settings: View {
 					LaunchAtLogin.Toggle("Launch at Login")
 				}
 
+				Section("Tape") {
+					LabeledContent("Source", value: tapeStatus)
+					MenuBarAutoHidePicker()
+					if !SystemState.shared.menuBarAutoHide.autohideOnDesktop {
+						Text("The tape sits where the menu bar is, so it only appears while the menu bar is hidden.")
+							.font(.caption)
+							.foregroundStyle(.secondary)
+					}
+				}
+
+				Section {
+					Text("Stocks appear beside the clock only after a big move: 4% for a stock, 2% for an index, 15% for the VIX.")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
+
 				Section("Market Indices") {
 					ForEach(indexSymbols, id: \.self) { symbol in
 						HStack {
@@ -115,6 +131,15 @@ struct Settings: View {
 			// Activate app and make window key to allow text field focus
 			NSApp.activate(ignoringOtherApps: true)
 			AppWindow.shared.makeKeyAndOrderFront(nil)
+		}
+	}
+
+	private var tapeStatus: String {
+		switch TapeStore.shared.status {
+			case .direct: "Hacker News"
+			case .connecting: "Connecting…"
+			case .connected(let host): host
+			case .failed(let reason): reason
 		}
 	}
 

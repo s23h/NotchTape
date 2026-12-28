@@ -9,6 +9,7 @@ struct StockQuote: Codable, Identifiable {
     let change: Double
     let changePercent: Double
     let volume: Int?
+    let asOf: Date?
 
     var id: String { symbol }
 
@@ -48,6 +49,17 @@ class StockDataSource: ObservableObject {
     }
 
     @Published var indices: [StockQuote] = []
+
+    /// Big moves from the latest session, largest first. Quotes over 12 hours old are left out.
+    var movers: [StockQuote] {
+        (indices + quotes)
+            .filter { quote in
+                guard let asOf = quote.asOf, Date().timeIntervalSince(asOf) < 12 * 3600 else { return false }
+                let big = quote.symbol == "^VIX" ? 15.0 : quote.symbol.hasPrefix("^") ? 2.0 : 4.0
+                return abs(quote.changePercent) >= big
+            }
+            .sorted { abs($0.changePercent) > abs($1.changePercent) }
+    }
 
     init() {
         fetchStockData()
@@ -129,7 +141,8 @@ class StockDataSource: ObservableObject {
                             price: price,
                             change: change,
                             changePercent: changePercent,
-                            volume: meta.regularMarketVolume
+                            volume: meta.regularMarketVolume,
+                            asOf: meta.regularMarketTime.map { Date(timeIntervalSince1970: $0) }
                         )
 
                         lock.lock()
@@ -147,8 +160,7 @@ class StockDataSource: ObservableObject {
             let sortedQuotes = fetchedQuotes.sorted { symbols.firstIndex(of: $0.symbol) ?? 0 < symbols.firstIndex(of: $1.symbol) ?? 0 }
 
             if sortedQuotes.isEmpty {
-                print("⚠️ Using demo stock data due to API error")
-                self?.useDemoData()
+                print("⚠️ No quotes fetched, keeping the last ones") // never invent prices
             } else {
                 if isIndex {
                     self?.indices = sortedQuotes
@@ -159,22 +171,6 @@ class StockDataSource: ObservableObject {
                 }
             }
         }
-    }
-
-    private func useDemoData() {
-        quotes = [
-            StockQuote(symbol: "AAPL", price: 235.45, change: 2.34, changePercent: 1.02, volume: 52341234),
-            StockQuote(symbol: "GOOGL", price: 178.23, change: -1.45, changePercent: -0.81, volume: 23456789),
-            StockQuote(symbol: "MSFT", price: 456.78, change: 5.67, changePercent: 1.26, volume: 34567890),
-            StockQuote(symbol: "TSLA", price: 267.89, change: -8.90, changePercent: -3.21, volume: 45678901)
-        ]
-
-        indices = [
-            StockQuote(symbol: "^GSPC", price: 5823.45, change: 12.34, changePercent: 0.21, volume: nil),
-            StockQuote(symbol: "^DJI", price: 42156.78, change: -145.23, changePercent: -0.34, volume: nil),
-            StockQuote(symbol: "^IXIC", price: 18234.56, change: 78.90, changePercent: 0.43, volume: nil),
-            StockQuote(symbol: "^VIX", price: 15.67, change: 0.45, changePercent: 2.95, volume: nil)
-        ]
     }
 }
 
@@ -198,6 +194,7 @@ struct ChartMeta: Codable {
     let chartPreviousClose: Double?
     let previousClose: Double?
     let regularMarketVolume: Int?
+    let regularMarketTime: Double?
 }
 
 struct ChartError: Codable {

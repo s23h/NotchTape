@@ -21,19 +21,20 @@ struct DateTimePrimary: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            BatteryView()
+                .padding(.trailing, 4)
+
             Text(dateFormatter.string(from: currentTime))
                 .font(.system(size: 11, weight: .medium))
-                .foregroundColor(.secondary)
+                .foregroundColor(.white.opacity(0.75))
 
             Text(timeFormatter.string(from: currentTime))
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .foregroundColor(.primary)
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 10)
-        .background(.fill)
-        .clipShape(.capsule(style: .continuous))
-        .padding(.bottom, 2)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
+        .modifier(Glass(shape: Capsule()))
         .onReceive(timer) { _ in
             currentTime = Date()
         }

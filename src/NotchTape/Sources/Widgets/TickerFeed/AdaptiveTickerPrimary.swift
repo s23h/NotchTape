@@ -1,146 +1,178 @@
 import SwiftUI
-import SFSafeSymbols
 import AppKit
+import Combine
 
+/// Left of the notch: quick headlines.
 struct AdaptiveTickerPrimary: View {
-    @State private var data = TickerFeedData()
-    @State private var currentIndex = 0
-    @State private var isAnimating = false
-    @Binding var expand: Bool
-    
-    let timer = Timer.publish(every: 6, on: .main, in: .common).autoconnect() // Comfortable reading speed
-    
-    var currentItems: [TickerFeedData.FeedItem] {
-        guard !data.items.isEmpty else { return [] }
-        let startIndex = currentIndex % data.items.count
-        
-        // Check if current item is a news item (typically longer)
-        let currentItem = data.items[startIndex]
-        
-        if currentItem.type == .news {
-            // Show only one news item as it's longer
-            return [currentItem]
-        } else {
-            // Show 2 shorter items (stocks, notifications)
-            var items = [currentItem]
-            var nextIndex = (startIndex + 1) % data.items.count
-            
-            if nextIndex != startIndex {
-                let nextItem = data.items[nextIndex]
-                if nextItem.type != .news {
-                    items.append(nextItem)
-                }
-            }
-            
-            return items
-        }
-    }
-    
-    var body: some View {
-        HStack(spacing: 0) {
-            if currentItems.isEmpty {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .scaleEffect(0.5)
-                        .frame(width: 12, height: 12)
-                    Text("Loading market data...")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                HStack(spacing: 16) {
-                    ForEach(currentItems) { item in
-                        Button(action: {
-                            handleItemClick(item)
-                        }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: item.type.icon)
-                                    .foregroundStyle(item.type.color.gradient)
-                                    .font(.system(size: 12))
-                                
-                                Text(item.text)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                    .frame(maxWidth: item.type == .news ? .infinity : nil)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .onHover { hovering in
-                            if hovering && item.url != nil {
-                                NSCursor.pointingHand.push()
-                            } else {
-                                NSCursor.pop()
-                            }
-                        }
-                        
-                        if item.id != currentItems.last?.id {
-                            Divider()
-                                .frame(height: 14)
-                                .opacity(0.3)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .rotation3DEffect(
-                    .degrees(isAnimating ? -90 : 0),
-                    axis: (x: 1, y: 0, z: 0),
-                    anchor: .center,
-                    anchorZ: 0,
-                    perspective: 0.5
-                )
-                .opacity(isAnimating ? 0 : 1)
-                .animation(.easeInOut(duration: 0.4), value: isAnimating)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(.ultraThinMaterial)
-                .opacity(0.3)
-        )
-        .onReceive(timer) { _ in
-            rotateToNext()
-        }
-    }
-    
-    private func rotateToNext() {
-        guard !data.items.isEmpty else { return }
-        
-        withAnimation(.easeIn(duration: 0.3)) {
-            isAnimating = true
-        }
-        
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            // Skip ahead based on how many items we showed
-            let itemsShown = currentItems.count
-            currentIndex += itemsShown
-            
-            withAnimation(.easeOut(duration: 0.3)) {
-                isAnimating = false
-            }
-        }
-    }
-    
-    private func handleItemClick(_ item: TickerFeedData.FeedItem) {
-        guard let urlString = item.url,
-              let url = URL(string: urlString) else { return }
-        
-        // Open the URL
-        NSWorkspace.shared.open(url)
-        
-        // Mark as read
-        ReadHistoryManager.shared.markAsRead(urlString)
-        
-        // Remove from current rotation
-        if let index = data.items.firstIndex(where: { $0.id == item.id }) {
-            data.items.remove(at: index)
-        }
-        
-        // Force immediate rotation to next item
-        rotateToNext()
-    }
+	@Binding var expand: Bool
+	var body: some View { TapeLine(slot: .headline, seconds: 6) }
+}
+
+/// Right of the notch: one longer read at a time.
+struct ReadsPrimary: View {
+	@Binding var expand: Bool
+	var body: some View { TapeLine(slot: .long, seconds: 60) }
+}
+
+private struct TapeLine: View {
+	let slot: TapeItem.Slot
+	private let timer: Publishers.Autoconnect<Timer.TimerPublisher>
+
+	@State private var store = TapeStore.shared
+	@State private var isAnimating = false
+	@State private var isOverTape = false
+	@State private var isOverCard = false
+	@State private var isOpen = false
+	@State private var isMenuOpen = false
+	@State private var pending: Task<Void, Never>?
+	@State private var hoverReport: Task<Void, Never>?
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+	init(slot: TapeItem.Slot, seconds: Double) {
+		self.slot = slot
+		timer = Timer.publish(every: seconds, on: .main, in: .common).autoconnect()
+	}
+
+	private var item: TapeItem? { store.current[slot] }
+	private var anchor: UnitPoint { slot == .long ? .topTrailing : .topLeading }
+	private var isHeld: Bool { isOverTape || isOpen || isMenuOpen }
+
+	var body: some View {
+		HStack(spacing: 0) {
+			if let item {
+				row(item)
+					.rotation3DEffect(.degrees(isAnimating ? -90 : 0), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
+					.opacity(isAnimating ? 0 : 1)
+			} else {
+				Text(emptyText)
+					.font(.system(size: 12))
+					.foregroundStyle(.secondary)
+					.lineLimit(1)
+			}
+		}
+		.padding(.horizontal, 12)
+		.padding(.vertical, 6)
+		.modifier(Glass(shape: Capsule(), isLit: isOpen))
+		.opacity(item == nil && slot == .long ? 0 : 1)
+		.animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1), value: item?.id) // the capsule fits its headline
+		.contentShape(Capsule())
+		.onHover { inside in
+			isOverTape = inside
+			if inside, item?.link != nil { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+			hoverChanged()
+		}
+		.overlay(alignment: slot == .long ? .bottomTrailing : .bottomLeading) {
+			ZStack(alignment: .top) {
+				if isOpen, let item {
+					TapeCard(
+						item: item, canRate: store.canRate, isLiked: store.liked.contains(item.id),
+						open: { store.open(item); close() },
+						more: { withAnimation(.spring(response: 0.3, dampingFraction: 1)) { store.more(item) } },
+						less: { close(); store.less(item) }
+					)
+					.padding(.top, 10) // part of the card's hover area, so the mouse can cross the gap
+					.contentShape(Rectangle())
+					.onHover { inside in
+						isOverCard = inside
+						hoverChanged()
+					}
+					.transition(reduceMotion ? .opacity : .modifier(active: Materialize(hidden: true, anchor: anchor), identity: Materialize(hidden: false, anchor: anchor)))
+				}
+			}
+			.alignmentGuide(.bottom) { $0[.top] }
+		}
+		.frame(maxWidth: .infinity, alignment: slot == .long ? .trailing : .leading)
+#if DEBUG
+		.task {
+			try? await Task.sleep(for: .seconds(1))
+			if opensItself { open() }
+		}
+#endif
+		.onReceive(timer) { _ in
+			if !isHeld { rotate() }
+		}
+		.onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in isMenuOpen = true }
+		.onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in isMenuOpen = false }
+	}
+
+#if DEBUG
+	/// For checking the card without a mouse: launch with -debugCard headline, or long.
+	private var opensItself: Bool { UserDefaults.standard.string(forKey: "debugCard") == slot.rawValue }
+#endif
+
+	private var emptyText: String {
+		guard slot == .headline else { return "" }
+		if case .failed(let reason) = store.status { return reason }
+		return store.status == .connecting ? "Loading…" : "Nothing new"
+	}
+
+	private func row(_ item: TapeItem) -> some View {
+		Button { store.open(item) } label: {
+			HStack(spacing: 6) {
+				Image(systemName: item.icon)
+					.foregroundStyle(item.color.gradient)
+					.font(.system(size: 12))
+				Text(item.text)
+					.font(.system(size: 12, weight: .medium))
+					.foregroundStyle(.primary)
+					.lineLimit(1)
+					.truncationMode(.tail)
+				if let detail = item.detail {
+					Text(detail)
+						.font(.system(size: 11))
+						.foregroundStyle(.white.opacity(0.8))
+						.lineLimit(1)
+						.fixedSize()
+				}
+			}
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
+		.accessibilityHint(item.why ?? "")
+		.contextMenu {
+			if store.canRate {
+				Button("More Like This") { store.more(item) }
+				Button("Less Like This") { store.less(item) }
+				Divider()
+				Text("From \(item.source == "hn" ? "Hacker News" : item.source)\(item.topic.map { " · \($0)" } ?? "")")
+			}
+		}
+	}
+
+	/// Opens after a beat, so passing over does nothing, and closes after one, so a wobble does not lose it.
+	private func hoverChanged() {
+		let inside = isOverTape || isOverCard
+		pending?.cancel()
+		if inside == isOpen { return }
+		pending = Task {
+			try? await Task.sleep(for: .milliseconds(inside ? 120 : 220))
+			guard !Task.isCancelled else { return }
+			if inside { open() } else { close() }
+		}
+	}
+
+	private func open() {
+		guard let item else { return }
+		withAnimation(.spring(response: 0.32, dampingFraction: 1)) { isOpen = true }
+		hoverReport?.cancel()
+		hoverReport = Task { // stopping to read it, not passing by
+			try? await Task.sleep(for: .seconds(1))
+			if !Task.isCancelled { store.hovered(item) }
+		}
+	}
+
+	private func close() {
+		hoverReport?.cancel()
+		isOverCard = false
+		withAnimation(.spring(response: 0.25, dampingFraction: 1)) { isOpen = false }
+	}
+
+	private func rotate() {
+		withAnimation(.easeIn(duration: 0.3)) { isAnimating = true }
+		Task {
+			try? await Task.sleep(for: .seconds(0.3))
+			if !isHeld { store.advance(slot) }
+			withAnimation(.easeOut(duration: 0.3)) { isAnimating = false }
+		}
+	}
 }

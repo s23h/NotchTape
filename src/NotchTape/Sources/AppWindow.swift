@@ -29,11 +29,15 @@ final class AppWindow: NSWindow {
 
 		// add swiftui view
 
-		contentView = NSHostingView(rootView: AppView())
+		contentView = FirstClickHostingView(rootView: AppView())
 
 		// configure window
 
-		level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(CGWindowLevelKey.normalWindow)) + 1)
+		// Above the menu bar: since macOS 27 an invisible menu bar window stays over the strip even while the
+		// menu bar is hidden, and takes every click. The tape turns transparent when the menu bar is wanted,
+		// and clicks pass through the transparent parts of this window.
+
+		level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 1)
 		collectionBehavior = [
 			.canJoinAllSpaces,
 			.stationary,
@@ -100,4 +104,9 @@ final class AppWindow: NSWindow {
 			self.setFrameOrigin(origin)
 		}
 	}
+}
+
+/// Lets a click on the tape count straight away, though another app is in front.
+private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+	override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
